@@ -3,6 +3,9 @@ import {
   MAX_ATTEMPTS,
   StoreError,
   type EmailRow,
+  type InboundPatch,
+  type InboundRow,
+  type NewInbound,
   type EventRow,
   type GuestPatch,
   type GuestRow,
@@ -87,6 +90,26 @@ const mapEmail = (r: Row): EmailRow => ({
   error: r.error,
   created_at: ms(r.created_at) as number,
   sent_at: ms(r.sent_at),
+});
+
+const mapInbound = (r: Row): InboundRow => ({
+  id: r.id,
+  provider_message_id: r.provider_message_id,
+  webhook_event_id: r.webhook_event_id,
+  thread_id: r.thread_id,
+  run_id: r.event_run_id,
+  guest_row_id: r.guest_row_id,
+  from_email: r.from_email ?? "",
+  subject: r.subject ?? "",
+  raw_text: r.raw_text ?? "",
+  clean_text: r.clean_text,
+  headers: r.headers ?? {},
+  received_at: ms(r.received_at) as number,
+  status: r.processing_status,
+  ignore_reason: r.ignore_reason,
+  parse_source: r.parse_source,
+  parse_result: r.parse_result,
+  created_at: ms(r.created_at) as number,
 });
 
 const GUEST_COLUMN: Record<string, string> = { state: "rsvp_state" };
@@ -238,6 +261,77 @@ export class SupabaseStore implements Store {
     const inflight = await this.db.from("email_log").select("id", { count: "exact", head: true }).eq("status", "sending").gte("lease_until", iso(nowMs) as string);
     if (inflight.error) throw new Error(inflight.error.message);
     return (sent.count ?? 0) + (inflight.count ?? 0);
+  }
+  async insertInbound(m: NewInbound) {
+    const row = {
+      provider_message_id: m.provider_message_id,
+      webhook_event_id: m.webhook_event_id,
+      thread_id: m.thread_id,
+      from_email: m.from_email,
+      subject: m.subject,
+      raw_text: m.raw_text,
+      headers: m.headers,
+      received_at: iso(m.received_at),
+    };
+    const ins = await this.db.from("inbound_messages").insert(row).select("*");
+    if (ins.error) {
+      if (ins.error.code === "23505") {
+        const ex = unwrap(await this.db.from("inbound_messages").select("*").eq("provider_message_id", m.provider_message_id).maybeSingle());
+        if (ex) return { row: mapInbound(ex), inserted: false };
+        // duplicate on webhook_event_id only
+        const ex2 = unwrap(await this.db.from("inbound_messages").select("*").eq("webhook_event_id", m.webhook_event_id as string).maybeSingle());
+        if (ex2) return { row: mapInbound(ex2), inserted: false };
+      }
+      throw new Error(ins.error.message);
+    }
+    return { row: mapInbound((ins.data as Row[])[0]), inserted: true };
+  }
+  async updateInbound(id: string, patch: InboundPatch) {
+    const upd: Row = {};
+    for (const [k, v] of Object.entries(patch)) {
+      const col = k === "run_id" ? "event_run_id" : k === "status" ? "processing_status" : k;
+      upd[col] = v;
+    }
+    unwrap(await this.db.from("inbound_messages").update(upd).eq("id", id));
+  }
+  async listInbound(run_id: string) {
+    const r = unwrap(await this.db.from("inbound_messages").select("*").eq("event_run_id", run_id).order("received_at").limit(2000));
+    return (r ?? []).map(mapInbound);
+  }
+  async listPendingInbound(limit: number) {
+    const r = unwrap(await this.db.from("inbound_messages").select("*").eq("processing_status", "pending").order("received_at").limit(limit));
+    return (r ?? []).map(mapInbound);
+  }
+  async findGuestsByEmail(email: string, closedSinceMs: number) {
+    const gs = unwrap(await this.db.from("guests").select("*").eq("email", email.toLowerCase()));
+    const out: { run: EventRow; guest: GuestRow }[] = [];
+    for (const g of gs ?? []) {
+      const run = await this.getRun(g.event_run_id);
+      if (!run) continue;
+      const open = run.status === "active" || run.status === "closing";
+      const recentlyClosed = run.status === "closed" && (run.closed_at ?? 0) >= closedSinceMs;
+      if (open || recentlyClosed) out.push({ run, guest: mapGuest(g) });
+    }
+    return out;
+  }
+  async findEmailByProviderIds(ids: string[]) {
+    const list = ids.filter(Boolean);
+    if (!list.length) return null;
+    const quoted = list.map((x) => `"${x.replace(/"/g, "")}"`).join(",");
+    const r = unwrap(await this.db.from("email_log").select("*").or(`provider_message_id.in.(${quoted}),provider_thread_id.in.(${quoted})`).limit(1));
+    return r && r[0] ? mapEmail(r[0]) : null;
+  }
+  async markBounced(email: string) {
+    const gs = unwrap(await this.db.from("guests").select("id,event_run_id").eq("email", email.toLowerCase()));
+    let n = 0;
+    for (const g of gs ?? []) {
+      const run = await this.getRun(g.event_run_id);
+      if (run && (run.status === "active" || run.status === "closing")) {
+        unwrap(await this.db.from("guests").update({ email_bounced: true }).eq("id", g.id));
+        n++;
+      }
+    }
+    return n;
   }
   async log(level: "info" | "warn" | "error", source: string, message: string, detail?: unknown, run_id?: string) {
     try {

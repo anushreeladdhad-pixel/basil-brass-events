@@ -1,6 +1,7 @@
 import type { Store } from "@/lib/db/store";
 import { SupabaseStore } from "@/lib/db/supabase";
 import { MemoryStore } from "@/lib/db/memory";
+import { makeGemini, type GeminiFn } from "@/lib/parse/gemini";
 import { AgentMailProvider, MockProvider, type EmailProvider } from "@/lib/email/provider";
 
 export interface Config {
@@ -13,6 +14,10 @@ export interface Deps {
   provider: EmailProvider;
   now: () => number;
   config: Config;
+  /** Reply interpreter; null => regex fallback only. */
+  gemini?: GeminiFn | null;
+  /** Our own inbox address; mail from it is ignored. */
+  inbox?: string;
 }
 
 export function readConfig(env: NodeJS.ProcessEnv = process.env): Config {
@@ -35,7 +40,7 @@ export function getDeps(env: NodeJS.ProcessEnv = process.env): { deps: Deps } | 
   const config = readConfig(env);
   if ((env.EMAIL_PROVIDER ?? "agentmail") === "mock") {
     g.__bbMem ??= { store: new MemoryStore(), provider: new MockProvider() };
-    return { deps: { store: g.__bbMem.store, provider: g.__bbMem.provider, now: Date.now, config } };
+    return { deps: { store: g.__bbMem.store, provider: g.__bbMem.provider, now: Date.now, config, gemini: null, inbox: env.AGENTMAIL_INBOX } };
   }
   const need = ["SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY", "AGENTMAIL_API_KEY", "AGENTMAIL_INBOX"];
   const missing = need.filter((k) => !env[k]);
@@ -46,6 +51,8 @@ export function getDeps(env: NodeJS.ProcessEnv = process.env): { deps: Deps } | 
       provider: new AgentMailProvider(env.AGENTMAIL_API_KEY!, env.AGENTMAIL_INBOX!),
       now: Date.now,
       config,
+      gemini: makeGemini(env.GEMINI_API_KEY, env.GEMINI_MODEL),
+      inbox: env.AGENTMAIL_INBOX,
     },
   };
 }

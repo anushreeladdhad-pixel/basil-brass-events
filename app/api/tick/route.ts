@@ -26,6 +26,7 @@ const handler = wrapRoute("tick", async (req) => {
   const summary = await tickAll(d.deps);
   return NextResponse.json({
     ok: true,
+    inbound_processed: summary.inbound,
     events_processed: summary.events,
     skipped_locked: summary.skipped_locked,
     actions: { invites: summary.invites, reminders: summary.reminders, retries: summary.retries, deferred: summary.deferred },

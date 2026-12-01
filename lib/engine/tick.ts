@@ -1,10 +1,14 @@
 import { randomUUID } from "node:crypto";
-import type { EventRow, GuestPatch, GuestRow } from "@/lib/db/store";
+import type { EventRow, GuestRow } from "@/lib/db/store";
 import * as T from "@/lib/email/templates";
 import { reminderDue } from "@/lib/rules/reminders";
 import { formatIst } from "@/lib/time";
 import type { Deps } from "./deps";
+import { drainPending } from "./inbound";
+import { patchGuest } from "./patch";
 import { retryDue, sendMail, type SendOutcome } from "./send";
+
+export { patchGuest };
 
 export const TICK_LEASE_MS = 90_000;
 export const TICK_BUDGET_MS = 45_000;
@@ -25,24 +29,6 @@ async function pool<T>(items: T[], size: number, fn: (x: T) => Promise<void>, st
       while (i < items.length && !stop()) await fn(items[i++]);
     }),
   );
-}
-
-/** Optimistic guest update: try with the version we hold, refetch once on conflict. */
-export async function patchGuest(
-  deps: Deps,
-  g: GuestRow,
-  build: (cur: GuestRow) => GuestPatch | null,
-): Promise<boolean> {
-  let cur = g;
-  for (let attempt = 0; attempt < 3; attempt++) {
-    const patch = build(cur);
-    if (!patch) return true;
-    if (await deps.store.updateGuest(cur.row_id, cur.version, patch)) return true;
-    const fresh = (await deps.store.listGuests(cur.run_id)).find((x) => x.row_id === cur.row_id);
-    if (!fresh) return false;
-    cur = fresh;
-  }
-  return false;
 }
 
 /** One scheduler pass for one run (PRD s10.2 steps 1,4,5,7). Inbound drain and close arrive in M5/M6. */
@@ -121,7 +107,13 @@ export async function tickRun(deps: Deps, run_id: string): Promise<TickResult> {
 
 /** Runs every open event, then retries due emails. Never throws (errors are logged). */
 export async function tickAll(deps: Deps) {
-  const summary = { events: 0, skipped_locked: 0, invites: 0, reminders: 0, retries: 0, deferred: 0, errors: 0 };
+  const summary = { inbound: 0, events: 0, skipped_locked: 0, invites: 0, reminders: 0, retries: 0, deferred: 0, errors: 0 };
+  try {
+    summary.inbound = await drainPending(deps);
+  } catch (e) {
+    summary.errors++;
+    await deps.store.log("error", "tick", `drainPending failed: ${e instanceof Error ? e.message : e}`);
+  }
   let runs: EventRow[] = [];
   try {
     runs = await deps.store.listOpenRuns();

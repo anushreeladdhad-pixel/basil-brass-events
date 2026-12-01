@@ -3,6 +3,9 @@ import {
   MAX_ATTEMPTS,
   StoreError,
   type EmailRow,
+  type InboundPatch,
+  type InboundRow,
+  type NewInbound,
   type EventRow,
   type GuestPatch,
   type GuestRow,
@@ -223,6 +226,64 @@ export class MemoryStore implements Store {
     return [...this.emails.values()].filter(
       (m) => (m.status === "sent" && m.sent_at && day(m.sent_at) === day(nowMs)) || (m.status === "sending" && (m.lease_until ?? 0) >= nowMs),
     ).length;
+  }
+  inbound = new Map<string, InboundRow>();
+  async insertInbound(m: NewInbound) {
+    await this.y();
+    const existing = [...this.inbound.values()].find(
+      (r) => r.provider_message_id === m.provider_message_id || (m.webhook_event_id && r.webhook_event_id === m.webhook_event_id),
+    );
+    if (existing) return { row: { ...existing }, inserted: false };
+    const row: InboundRow = {
+      id: randomUUID(), ...m, run_id: null, guest_row_id: null, clean_text: null, status: "pending",
+      ignore_reason: null, parse_source: null, parse_result: null, created_at: Date.now(),
+    };
+    this.inbound.set(row.id, row);
+    return { row: { ...row }, inserted: true };
+  }
+  async updateInbound(id: string, patch: InboundPatch) {
+    await this.y();
+    const r = this.inbound.get(id);
+    if (r) Object.assign(r, patch);
+  }
+  async listInbound(run_id: string) {
+    await this.y();
+    return [...this.inbound.values()].filter((r) => r.run_id === run_id).sort((a, b) => a.received_at - b.received_at).map((r) => ({ ...r }));
+  }
+  async listPendingInbound(limit: number) {
+    await this.y();
+    return [...this.inbound.values()].filter((r) => r.status === "pending").sort((a, b) => a.received_at - b.received_at).slice(0, limit).map((r) => ({ ...r }));
+  }
+  async findGuestsByEmail(email: string, closedSinceMs: number) {
+    await this.y();
+    const out: { run: EventRow; guest: GuestRow }[] = [];
+    for (const g of this.guests.values()) {
+      if (g.email !== email.toLowerCase()) continue;
+      const run = this.events.get(g.run_id);
+      if (!run) continue;
+      const open = run.status === "active" || run.status === "closing";
+      const recentlyClosed = run.status === "closed" && (run.closed_at ?? 0) >= closedSinceMs;
+      if (open || recentlyClosed) out.push({ run: this.pub(run), guest: { ...g, dietary: [...g.dietary] } });
+    }
+    return out;
+  }
+  async findEmailByProviderIds(ids: string[]) {
+    await this.y();
+    const set = new Set(ids.filter(Boolean));
+    const m = [...this.emails.values()].find((e) => (e.provider_message_id && set.has(e.provider_message_id)) || (e.provider_thread_id && set.has(e.provider_thread_id)));
+    return m ? { ...m } : null;
+  }
+  async markBounced(email: string) {
+    await this.y();
+    let n = 0;
+    for (const g of this.guests.values()) {
+      const run = this.events.get(g.run_id);
+      if (g.email === email.toLowerCase() && run && (run.status === "active" || run.status === "closing")) {
+        g.email_bounced = true;
+        n++;
+      }
+    }
+    return n;
   }
   async log(level: "info" | "warn" | "error", source: string, message: string, detail?: unknown) {
     this.logs.push({ level, source, message, detail });

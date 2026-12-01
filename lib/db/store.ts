@@ -102,6 +102,29 @@ export interface NewGuestInput {
   vip: boolean;
 }
 
+export type InboundStatus = "pending" | "processed" | "ignored" | "error";
+export interface InboundRow {
+  id: string;
+  provider_message_id: string;
+  webhook_event_id: string | null;
+  thread_id: string | null;
+  run_id: string | null;
+  guest_row_id: string | null;
+  from_email: string;
+  subject: string;
+  raw_text: string;
+  clean_text: string | null;
+  headers: Record<string, string>;
+  received_at: number;
+  status: InboundStatus;
+  ignore_reason: string | null;
+  parse_source: string | null;
+  parse_result: unknown;
+  created_at: number;
+}
+export type NewInbound = Pick<InboundRow, "provider_message_id" | "webhook_event_id" | "thread_id" | "from_email" | "subject" | "raw_text" | "headers" | "received_at">;
+export type InboundPatch = Partial<Pick<InboundRow, "run_id" | "guest_row_id" | "clean_text" | "status" | "ignore_reason" | "parse_source" | "parse_result">>;
+
 export class StoreError extends Error {
   constructor(public code: "event_active" | "replace_target_not_active" | "other", message?: string) {
     super(message ?? code);
@@ -143,6 +166,18 @@ export interface Store {
   listEmails(run_id: string): Promise<EmailRow[]>;
   listDueEmails(nowMs: number, limit: number): Promise<EmailRow[]>;
   sentToday(nowMs: number): Promise<number>;
+
+  /** Insert once per provider_message_id; inserted=false means a duplicate delivery. */
+  insertInbound(m: NewInbound): Promise<{ row: InboundRow; inserted: boolean }>;
+  updateInbound(id: string, patch: InboundPatch): Promise<void>;
+  listInbound(run_id: string): Promise<InboundRow[]>;
+  listPendingInbound(limit: number): Promise<InboundRow[]>;
+  /** Guests with this email in open runs, or runs closed since `closedSinceMs`. */
+  findGuestsByEmail(email: string, closedSinceMs: number): Promise<{ run: EventRow; guest: GuestRow }[]>;
+  /** Our own outbound mail matching any of these provider message/thread ids. */
+  findEmailByProviderIds(ids: string[]): Promise<EmailRow | null>;
+  /** Mark guests (open runs) with this address as bounced. */
+  markBounced(email: string): Promise<number>;
 
   log(level: "info" | "warn" | "error", source: string, message: string, detail?: unknown, run_id?: string): Promise<void>;
 }

@@ -4,6 +4,8 @@ Upload one Excel file per event. The agent emails every guest, chases non-replie
 free-text replies, enforces venue capacity (VIPs first, then reply order, overflow waitlisted), escalates silent
 VIPs, and sends the host **one** `Final headcount` email with a dietary summary. It never contacts the caterer.
 
+**Live:** https://basil-brass-events-silk.vercel.app · health check: `/api/health` (shows the deployed commit)
+
 Full spec: [docs/PRD.md](docs/PRD.md).
 
 ## How it works

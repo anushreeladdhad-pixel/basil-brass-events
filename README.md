@@ -25,7 +25,7 @@ Gemini only turns reply text into JSON. Every status, reminder, seat and email d
 
 ## Endpoints (all public; `/api/tick` needs the cron secret, `/api/inbound` a webhook signature)
 
-- `/` upload page · `/events/[eventId]` live dashboard
+- `/` upload page · `/events/[eventId]` live dashboard · `/demo` trial: a simulated event that runs in the browser on the real rules engine, reply parser and email templates (no emails, no database, nothing stored); includes a "Try a reply" box
 - `POST /api/events` multipart `file` (optional `replace=true`) → `{ ok, event_id, run_id, dashboard_url, warnings }` or HTTP 400 `{ ok:false, errors:[…], error_details:[…] }`
 - `GET /api/events/[eventId]` same data as the dashboard, as JSON
 - `POST /api/inbound` AgentMail webhook · `GET|POST /api/tick` scheduler · `GET /api/health`

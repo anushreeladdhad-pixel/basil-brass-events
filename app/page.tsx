@@ -33,14 +33,26 @@ export default function UploadPage() {
   }
 
   return (
-    <div style={{ maxWidth: 720, margin: "0 auto" }}>
-      <h1 style={{ marginBottom: 4 }}>Basil &amp; Brass RSVP Agent</h1>
-      <p style={{ marginTop: 0, color: "#555" }}>
-        Upload one event file (.xlsx with <code>Guests</code> and <code>Event</code> sheets). We email every guest,
-        chase non-replies, and send the host one final headcount.
+    <div style={{ maxWidth: 760, margin: "0 auto" }}>
+      <span className="eyebrow">Event RSVP agent</span>
+      <h1 style={{ fontFamily: "var(--serif)", fontSize: 38, margin: "6px 0 8px", lineHeight: 1.1 }}>
+        One file in. One reliable headcount out.
+      </h1>
+      <p className="hero-note">
+        Upload your guest list (an <code>.xlsx</code> with <code>Guests</code> and <code>Event</code> sheets). We email every guest, chase the
+        ones who haven&apos;t replied, understand free-text answers, respect your venue capacity, and send the host a single final headcount with a dietary summary.
       </p>
 
+      <div style={{ display: "flex", gap: 10, margin: "16px 0 22px", flexWrap: "wrap" }}>
+        <a className="btn green" href="/demo" style={{ textDecoration: "none", display: "inline-block" }}>▶ Watch a simulated event</a>
+        <span style={{ alignSelf: "center", color: "var(--muted)", fontSize: 13 }}>No file needed, no emails sent.</span>
+      </div>
+
       <div
+        className={`dropzone ${drag ? "drag" : ""}`}
+        role="button"
+        tabIndex={0}
+        onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") input.current?.click(); }}
         onDragOver={(e) => { e.preventDefault(); setDrag(true); }}
         onDragLeave={() => setDrag(false)}
         onDrop={(e) => {
@@ -50,16 +62,9 @@ export default function UploadPage() {
           if (f) void send(f);
         }}
         onClick={() => input.current?.click()}
-        style={{
-          border: `2px dashed ${drag ? "#2f6f4f" : "#9a9a9a"}`,
-          borderRadius: 12,
-          padding: 40,
-          textAlign: "center",
-          cursor: "pointer",
-          background: drag ? "#eef6f1" : "#fff",
-        }}
       >
-        {busy ? "Checking file…" : "Drag and drop your .xlsx here, or click to choose"}
+        <div className="big">{busy ? "Checking your file…" : "Drop your .xlsx here"}</div>
+        <div style={{ color: "var(--muted)", marginTop: 6, fontSize: 14 }}>{busy ? "One moment" : "or click to choose a file"}</div>
         <input
           ref={input}
           data-testid="file-input"
@@ -75,41 +80,49 @@ export default function UploadPage() {
       </div>
 
       {result && result.ok && (
-        <div role="status" style={{ marginTop: 20, padding: 16, background: "#eef6f1", borderRadius: 8 }}>
+        <div role="status" className="notice ok">
           <strong>File accepted for event {result.event_id}.</strong>{" "}
-          <a href={result.dashboard_url}>Open the event dashboard</a>
-          {result.replaced && <div style={{ color: "#555" }}>The earlier run of this event was replaced.</div>}
-          {result.warnings?.length ? (
-            <ul>{result.warnings.map((w, i) => <li key={i}>Warning: {w}</li>)}</ul>
-          ) : null}
+          <a href={result.dashboard_url}>Open the live dashboard →</a>
+          {result.replaced && <div style={{ color: "var(--muted)" }}>The earlier run of this event was replaced.</div>}
+          {result.warnings?.length ? <ul>{result.warnings.map((w, i) => <li key={i}>Warning: {w}</li>)}</ul> : null}
         </div>
       )}
       {result && !result.ok && (
-        <div role="alert" style={{ marginTop: 20, padding: 16, background: "#fbeeee", borderRadius: 8 }}>
+        <div role="alert" className="notice err">
           <strong>We could not process this file. Nothing was sent to any guest.</strong>
           <ol>{result.errors.map((e, i) => <li key={i}>{e}</li>)}</ol>
           {lastFile && result.error_details?.some((d) => d.code === "EVENT_ACTIVE") && (
             <div>
               {!confirmReplace ? (
-                <button onClick={() => setConfirmReplace(true)} style={{ padding: "6px 12px", cursor: "pointer" }}>
-                  Replace the active event…
-                </button>
+                <button className="btn ghost" onClick={() => setConfirmReplace(true)}>Replace the active event…</button>
               ) : (
                 <div>
                   <p style={{ margin: "8px 0" }}>
-                    This stops the running event (no further reminders, no headcount for it) and starts a new one. Guests
-                    must reply again. The host_email must match the active event.
+                    This stops the running event (no further reminders, no headcount for it) and starts a new one. Guests must reply again. The host_email must match the active event.
                   </p>
-                  <button onClick={() => void send(lastFile, true)} style={{ padding: "6px 12px", cursor: "pointer", marginRight: 8 }}>
-                    Yes, replace it
-                  </button>
-                  <button onClick={() => setConfirmReplace(false)} style={{ padding: "6px 12px", cursor: "pointer" }}>Cancel</button>
+                  <button className="btn" onClick={() => void send(lastFile, true)} style={{ marginRight: 8 }}>Yes, replace it</button>
+                  <button className="btn ghost" onClick={() => setConfirmReplace(false)}>Cancel</button>
                 </div>
               )}
             </div>
           )}
         </div>
       )}
+
+      <div className="steps">
+        {[
+          ["Upload", "We check the file and tell you every problem at once. Nothing goes out if it's wrong."],
+          ["Invite & chase", "One invite each, then up to two reminders, only to guests who haven't replied."],
+          ["Understand replies", "“Bringing my wife, both veg”, “maybe”, “can't make it”: read, recorded, answered."],
+          ["One headcount", "VIPs seated first, overflow waitlisted, and the host gets one exact final report."],
+        ].map(([h, p], i) => (
+          <div className="card" key={h}>
+            <div className="n">{i + 1}</div>
+            <h3>{h}</h3>
+            <p>{p}</p>
+          </div>
+        ))}
+      </div>
     </div>
   );
 }

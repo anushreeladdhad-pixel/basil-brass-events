@@ -1,4 +1,5 @@
-import { after, NextResponse } from "next/server";
+import { NextResponse } from "next/server";
+import { runInBackground } from "@/lib/background";
 import { jsonError, methodNotAllowed, wrapRoute } from "@/lib/http";
 import { getDeps } from "@/lib/engine/deps";
 import { handleUpload } from "@/lib/engine/upload";
@@ -39,7 +40,7 @@ export const POST = wrapRoute("events.POST", async (req) => {
   const out = await handleUpload(deps, result, { replace });
   if (out.status === 200) {
     const run_id = out.body.run_id;
-    after(async () => {
+    runInBackground(async () => {
       try {
         await tickRun(deps, run_id); // invites go out right after the response
       } catch (e) {

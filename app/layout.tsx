@@ -16,7 +16,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
           color: "#1c1c1c",
         }}
       >
-        <main style={{ maxWidth: 720, margin: "0 auto", padding: "32px 16px" }}>{children}</main>
+        <main style={{ maxWidth: 1100, margin: "0 auto", padding: "32px 16px" }}>{children}</main>
       </body>
     </html>
   );

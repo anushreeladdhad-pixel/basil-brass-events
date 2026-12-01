@@ -3,21 +3,26 @@
 import { useRef, useState } from "react";
 
 type Result =
-  | { ok: true; event_id: string; dashboard_url: string; warnings: string[]; persisted?: boolean }
-  | { ok: false; errors: string[]; warnings?: string[] };
+  | { ok: true; event_id: string; dashboard_url: string; warnings: string[]; replaced?: boolean }
+  | { ok: false; errors: string[]; error_details?: { code: string }[]; warnings?: string[] };
 
 export default function UploadPage() {
   const input = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
   const [drag, setDrag] = useState(false);
   const [result, setResult] = useState<Result | null>(null);
+  const [lastFile, setLastFile] = useState<File | null>(null);
+  const [confirmReplace, setConfirmReplace] = useState(false);
 
-  async function send(file: File) {
+  async function send(file: File, replace = false) {
     setBusy(true);
     setResult(null);
+    setConfirmReplace(false);
+    setLastFile(file);
     try {
       const fd = new FormData();
       fd.append("file", file);
+      if (replace) fd.append("replace", "true");
       const res = await fetch("/api/events", { method: "POST", body: fd });
       setResult((await res.json()) as Result);
     } catch {
@@ -28,7 +33,7 @@ export default function UploadPage() {
   }
 
   return (
-    <div>
+    <div style={{ maxWidth: 720, margin: "0 auto" }}>
       <h1 style={{ marginBottom: 4 }}>Basil &amp; Brass RSVP Agent</h1>
       <p style={{ marginTop: 0, color: "#555" }}>
         Upload one event file (.xlsx with <code>Guests</code> and <code>Event</code> sheets). We email every guest,
@@ -73,7 +78,7 @@ export default function UploadPage() {
         <div role="status" style={{ marginTop: 20, padding: 16, background: "#eef6f1", borderRadius: 8 }}>
           <strong>File accepted for event {result.event_id}.</strong>{" "}
           <a href={result.dashboard_url}>Open the event dashboard</a>
-          {result.persisted === false && <div style={{ color: "#555" }}>(Validation only; sending is not enabled yet.)</div>}
+          {result.replaced && <div style={{ color: "#555" }}>The earlier run of this event was replaced.</div>}
           {result.warnings?.length ? (
             <ul>{result.warnings.map((w, i) => <li key={i}>Warning: {w}</li>)}</ul>
           ) : null}
@@ -83,6 +88,26 @@ export default function UploadPage() {
         <div role="alert" style={{ marginTop: 20, padding: 16, background: "#fbeeee", borderRadius: 8 }}>
           <strong>We could not process this file. Nothing was sent to any guest.</strong>
           <ol>{result.errors.map((e, i) => <li key={i}>{e}</li>)}</ol>
+          {lastFile && result.error_details?.some((d) => d.code === "EVENT_ACTIVE") && (
+            <div>
+              {!confirmReplace ? (
+                <button onClick={() => setConfirmReplace(true)} style={{ padding: "6px 12px", cursor: "pointer" }}>
+                  Replace the active event…
+                </button>
+              ) : (
+                <div>
+                  <p style={{ margin: "8px 0" }}>
+                    This stops the running event (no further reminders, no headcount for it) and starts a new one. Guests
+                    must reply again. The host_email must match the active event.
+                  </p>
+                  <button onClick={() => void send(lastFile, true)} style={{ padding: "6px 12px", cursor: "pointer", marginRight: 8 }}>
+                    Yes, replace it
+                  </button>
+                  <button onClick={() => setConfirmReplace(false)} style={{ padding: "6px 12px", cursor: "pointer" }}>Cancel</button>
+                </div>
+              )}
+            </div>
+          )}
         </div>
       )}
     </div>

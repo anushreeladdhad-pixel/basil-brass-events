@@ -132,6 +132,7 @@ alter table system_log enable row level security;
 create or replace function create_event_with_guests(p_event jsonb, p_guests jsonb, p_replace_of uuid default null)
 returns uuid
 language plpgsql
+set search_path = public
 as $$
 declare
   new_id uuid;
@@ -164,3 +165,5 @@ begin
   return new_id;
 end;
 $$;
+
+revoke all on function create_event_with_guests(jsonb, jsonb, uuid) from public, anon, authenticated;

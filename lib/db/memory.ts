@@ -158,6 +158,14 @@ export class MemoryStore implements Store {
   async touchTick() {
     await this.y();
   }
+  async setRunStatus(run_id: string, status: EventRow["status"], closedAtMs?: number) {
+    await this.y();
+    const e = this.events.get(run_id);
+    if (e) {
+      e.status = status;
+      if (closedAtMs !== undefined) e.closed_at = closedAtMs;
+    }
+  }
 
   async listGuests(run_id: string) {
     await this.y();

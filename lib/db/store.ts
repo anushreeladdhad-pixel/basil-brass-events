@@ -150,6 +150,7 @@ export interface Store {
   /** Sets t0/closes_at only if still null; returns the current row either way. */
   setT0(run_id: string, t0: number): Promise<EventRow>;
   touchTick(run_id: string, nowMs: number): Promise<void>;
+  setRunStatus(run_id: string, status: RunStatus, closedAtMs?: number): Promise<void>;
 
   listGuests(run_id: string): Promise<GuestRow[]>;
   /** Optimistic update; false if version changed. */

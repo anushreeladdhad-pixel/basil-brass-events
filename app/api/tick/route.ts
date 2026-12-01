@@ -29,7 +29,7 @@ const handler = wrapRoute("tick", async (req) => {
     inbound_processed: summary.inbound,
     events_processed: summary.events,
     skipped_locked: summary.skipped_locked,
-    actions: { invites: summary.invites, reminders: summary.reminders, retries: summary.retries, deferred: summary.deferred },
+    actions: { closed: summary.closed, invites: summary.invites, reminders: summary.reminders, retries: summary.retries, deferred: summary.deferred },
     errors: summary.errors,
     duration_ms: Date.now() - t,
   });

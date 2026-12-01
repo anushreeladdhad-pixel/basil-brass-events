@@ -189,6 +189,12 @@ export class SupabaseStore implements Store {
     await this.db.from("events").update({ last_tick_at: iso(nowMs) }).eq("id", run_id);
   }
 
+  async setRunStatus(run_id: string, status: EventRow["status"], closedAtMs?: number) {
+    const upd: Row = { status };
+    if (closedAtMs !== undefined) upd.closed_at = iso(closedAtMs);
+    unwrap(await this.db.from("events").update(upd).eq("id", run_id));
+  }
+
   async listGuests(run_id: string) {
     const r = unwrap(await this.db.from("guests").select("*").eq("event_run_id", run_id).order("sheet_order").limit(1000));
     return (r ?? []).map(mapGuest);

@@ -4,6 +4,7 @@ import * as T from "@/lib/email/templates";
 import { reminderDue } from "@/lib/rules/reminders";
 import { formatIst } from "@/lib/time";
 import type { Deps } from "./deps";
+import { closeRun } from "./close";
 import { drainPending } from "./inbound";
 import { patchGuest } from "./patch";
 import { retryDue, sendMail, type SendOutcome } from "./send";
@@ -15,6 +16,7 @@ export const TICK_BUDGET_MS = 45_000;
 const POOL = 5;
 
 export interface TickActions {
+  closed: number;
   invites: number;
   reminders: number;
   retries: number;
@@ -36,17 +38,21 @@ export async function tickRun(deps: Deps, run_id: string): Promise<TickResult> {
   const owner = randomUUID();
   const start = deps.now();
   if (!(await deps.store.tryLock(run_id, owner, TICK_LEASE_MS, start))) return { skipped: "locked" };
-  const actions: TickActions = { invites: 0, reminders: 0, retries: 0, deferred: 0 };
+  const actions: TickActions = { closed: 0, invites: 0, reminders: 0, retries: 0, deferred: 0 };
   try {
     let run = await deps.store.getRun(run_id);
-    if (!run || run.status !== "active") return { skipped: "not_active" };
+    if (!run || (run.status !== "active" && run.status !== "closing")) return { skipped: "not_active" };
     const stop = () => deps.now() - start > TICK_BUDGET_MS;
     const tally = (o: SendOutcome) => {
       if (o === "deferred") actions.deferred++;
     };
 
-    // Never invite or remind once the window has closed (close handled in M6).
-    if (run.closes_at !== null && deps.now() >= run.closes_at) return { actions };
+    // Window over (or a close already in progress): close, never invite or remind.
+    if (run.status === "closing" || (run.closes_at !== null && deps.now() >= run.closes_at)) {
+      if ((await closeRun(deps, run)) === "closed") actions.closed++;
+      await deps.store.touchTick(run_id, deps.now());
+      return { actions };
+    }
 
     let guests = await deps.store.listGuests(run_id);
     const toInvite = guests.filter((g) => g.state === "NOT_INVITED");
@@ -107,7 +113,7 @@ export async function tickRun(deps: Deps, run_id: string): Promise<TickResult> {
 
 /** Runs every open event, then retries due emails. Never throws (errors are logged). */
 export async function tickAll(deps: Deps) {
-  const summary = { inbound: 0, events: 0, skipped_locked: 0, invites: 0, reminders: 0, retries: 0, deferred: 0, errors: 0 };
+  const summary = { closed: 0, inbound: 0, events: 0, skipped_locked: 0, invites: 0, reminders: 0, retries: 0, deferred: 0, errors: 0 };
   try {
     summary.inbound = await drainPending(deps);
   } catch (e) {
@@ -130,6 +136,7 @@ export async function tickAll(deps: Deps) {
         continue;
       }
       summary.events++;
+      summary.closed += res.actions.closed;
       summary.invites += res.actions.invites;
       summary.reminders += res.actions.reminders;
       summary.deferred += res.actions.deferred;

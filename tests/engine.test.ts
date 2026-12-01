@@ -164,8 +164,10 @@ describe("invites", () => {
   it("never invites after the window has closed", async () => {
     const id = runId(await upload(3));
     await store.setT0(id, clock.t - 60 * MIN); // t0 an hour ago, window 45
-    expect(await tickRun(deps, id)).toMatchObject({ actions: { invites: 0 } });
-    expect(provider.sent).toHaveLength(0);
+    expect(await tickRun(deps, id)).toMatchObject({ actions: { invites: 0, closed: 1 } });
+    // nothing to any guest; the only mail is the host's Final headcount
+    expect(provider.sent.map((m) => m.to)).toEqual(["host@example.com"]);
+    expect(provider.sent[0].subject).toBe("[EV-01] Final headcount");
   });
 });
 

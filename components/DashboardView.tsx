@@ -16,6 +16,10 @@ const KIND_LABEL: Record<string, string> = {
   closed_notice: "Closing notice", waitlist: "Waitlist notice", escalation: "VIP escalation", final_headcount: "Final headcount",
   upload_error: "Upload error", replace_notice: "Event replaced",
 };
+const KIND_ICON: Record<string, string> = {
+  invite: "💌", reminder: "⏰", clarification: "❓", ack_attending: "✅", ack_decline: "👋", marked_not_attending: "🤷",
+  optout_confirmation: "🔕", closed_notice: "🔒", waitlist: "⏳", escalation: "🚨", final_headcount: "📊", upload_error: "⚠️", replace_notice: "🔁",
+};
 const AVATAR = ["#2f6f4f", "#b08d3e", "#5b6fb0", "#a65a7a", "#3f8f99", "#8a6a4a"];
 const colorOf = (id: string) => AVATAR[[...id].reduce((a, c) => a + c.charCodeAt(0), 0) % AVATAR.length];
 const initials = (n: string, id: string) => (n.trim() ? n.trim().split(/\s+/).slice(0, 2).map((w) => w[0]?.toUpperCase()).join("") : id.slice(-2));
@@ -65,11 +69,16 @@ function useChangeFlash(guests: GuestView[]) {
   return flash;
 }
 
-function Ring({ frac, label, sub, tone }: { frac: number; label: string; sub: string; tone: "" | "warn" | "hot" }) {
+function Ring({ frac, label, sub, tone, done }: { frac: number; label: string; sub: string; tone: "" | "warn" | "hot"; done: boolean }) {
   const r = 56, c = 2 * Math.PI * r;
   return (
-    <div className={`ring ${tone}`} role="timer" aria-label={`${sub}: ${label}`}>
+    <div className={`ring ${tone} ${done ? "done" : ""}`} role="timer" aria-label={`${sub}: ${label}`}>
       <svg width="132" height="132" viewBox="0 0 132 132">
+        <defs>
+          <linearGradient id="ringGrad" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stopColor="#2ed3a3" /><stop offset="55%" stopColor="#2fa8e0" /><stop offset="100%" stopColor="#7a5cff" /></linearGradient>
+          <linearGradient id="ringWarn" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stopColor="#ffb020" /><stop offset="100%" stopColor="#ff7a59" /></linearGradient>
+          <linearGradient id="ringHot" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stopColor="#ff7a59" /><stop offset="100%" stopColor="#ff5fa2" /></linearGradient>
+        </defs>
         <circle className="track" cx="66" cy="66" r={r} fill="none" strokeWidth="9" />
         <circle className="bar" cx="66" cy="66" r={r} fill="none" strokeWidth="9" strokeDasharray={c} strokeDashoffset={c * (1 - Math.max(0, Math.min(1, frac)))} />
       </svg>
@@ -94,6 +103,24 @@ function Burst() {
       {spans.map((s, i) => (
         <span key={i} style={{ ["--dx" as string]: `${s.dx}px`, ["--dy" as string]: `${s.dy}px`, ["--r" as string]: `${s.r}deg`, ["--c" as string]: s.c, animationDelay: `${s.delay}ms` }} />
       ))}
+    </div>
+  );
+}
+
+function ConfettiRain() {
+  const [on, setOn] = useState(true);
+  useEffect(() => { const t = setTimeout(() => setOn(false), 6500); return () => clearTimeout(t); }, []);
+  const bits = useMemo(
+    () => Array.from({ length: 80 }, (_, i) => ({
+      left: `${(i * 137) % 100}%`, c: ["#ff7a59", "#2ed3a3", "#ffb020", "#7a5cff", "#ff5fa2", "#2fa8e0", "#b08d3e"][i % 7],
+      d: `${2.6 + ((i * 29) % 30) / 10}s`, w: `${((i * 53) % 12) / 10}s`, x: `${((i * 71) % 160) - 80}px`, r: `${((i * 97) % 900) - 300}deg`,
+    })),
+    [],
+  );
+  if (!on) return null;
+  return (
+    <div className="rain" aria-hidden>
+      {bits.map((b, i) => <i key={i} style={{ left: b.left, ["--c" as string]: b.c, ["--d" as string]: b.d, ["--w" as string]: b.w, ["--x" as string]: b.x, ["--r" as string]: b.r }} />)}
     </div>
   );
 }
@@ -130,6 +157,22 @@ export default function DashboardView({ view, clockMs, stale = false, demo = fal
 
   const finalMail = view.emails.find((m) => m.kind === "final_headcount");
 
+  // Confetti the moment the window closes (not when merely opening an already-closed event).
+  const prevStatus = useRef(e.status);
+  const [boom, setBoom] = useState(0);
+  useEffect(() => {
+    if (prevStatus.current !== "closed" && e.status === "closed") setBoom((b) => b + 1);
+    prevStatus.current = e.status;
+  }, [e.status]);
+
+  const nameOf = useMemo(() => new Map(view.guests.map((g) => [g.guest_id, g.name || g.guest_id])), [view.guests]);
+  const ticker = useMemo(
+    () => [...view.emails.map((m) => ({ ts: m.ts, t: `${KIND_ICON[m.kind] ?? "✉️"} ${KIND_LABEL[m.kind] ?? m.kind} → ${m.guest_id ? nameOf.get(m.guest_id) : "host"}` })),
+      ...view.inbound.map((m) => ({ ts: m.ts, t: `${m.status === "ignored" ? "🤖" : "💬"} ${(m.guest_id && nameOf.get(m.guest_id)) || "someone"}: “${m.text.slice(0, 38)}${m.text.length > 38 ? "…" : ""}”` }))]
+      .sort((a, b) => b.ts.localeCompare(a.ts)).slice(0, 8).map((x) => x.t),
+    [view.emails, view.inbound, nameOf],
+  );
+
   return (
     <div>
       {e.status === "superseded" && (
@@ -157,32 +200,40 @@ export default function DashboardView({ view, clockMs, stale = false, demo = fal
           </div>
           {e.closes_at && <div className="meta" style={{ marginTop: 6 }}><span>{open ? "Closes" : "Closed"} {fmtTime(e.closes_at)}</span></div>}
         </div>
-        <Ring frac={frac} label={ringLabel} sub={ringSub} tone={tone} />
+        <Ring frac={frac} label={ringLabel} sub={ringSub} tone={tone} done={e.status === "closed" || e.status === "superseded"} />
       </section>
+
+      {boom > 0 && <ConfettiRain key={boom} />}
+      {ticker.length > 0 && (
+        <div className="ticker" aria-label="Latest activity" style={{ ["--dur" as string]: `${Math.max(18, ticker.length * 5)}s` }}>
+          <div className="ticker-track">{[...ticker, ...ticker].map((x, i) => <span key={i}>{x}</span>)}</div>
+        </div>
+      )}
 
       {e.warnings.length > 0 && (
         <ul className="card flat" style={{ background: "#fff8e6", margin: "12px 0", paddingLeft: 30 }}>{e.warnings.map((w, i) => <li key={i} style={{ fontSize: 13 }}>{w}</li>)}</ul>
       )}
 
       <div className="stat-grid">
-        <div className="card stat">
+        <div className="card stat s-mint">
+          <span className="ico" aria-hidden>🪑</span>
           <div className="eyebrow">Seats filled</div>
           <div className="num">{nSeats}<span style={{ fontSize: 18, color: "var(--muted)" }}> / {e.venue_capacity}</span></div>
           <div className="bar-track"><div className="bar-fill" style={{ width: `${Math.min(100, (used / e.venue_capacity) * 100)}%` }} /></div>
           <div className="sub" style={{ marginTop: 6 }}>{open ? "projected if the window closed now" : "final headcount"}</div>
         </div>
-        <div className="card stat brass"><div className="eyebrow">Replies in</div><div className="num">{nReplied}<span style={{ fontSize: 18, color: "var(--muted)" }}> / {view.guests.length}</span></div><div className="sub">{view.totals.pending} still pending</div></div>
-        <div className="card stat brass"><div className="eyebrow">Waitlisted</div><div className="num">{nWait}</div><div className="sub">didn&apos;t fit, told clearly</div></div>
-        <div className="card stat rust"><div className="eyebrow">No reply</div><div className="num">{nSilent}</div><div className="sub">{view.guests.filter((g) => g.vip && g.status === "NO_REPLY").length} VIP escalation(s)</div></div>
+        <div className="card stat s-sky"><span className="ico" aria-hidden>💌</span><div className="eyebrow">Replies in</div><div className="num">{nReplied}<span style={{ fontSize: 18, color: "var(--muted)" }}> / {view.guests.length}</span></div><div className="sub">{view.totals.pending} still pending</div></div>
+        <div className="card stat s-amber"><span className="ico" aria-hidden>⏳</span><div className="eyebrow">Waitlisted</div><div className="num">{nWait}</div><div className="sub">didn&apos;t fit, told clearly</div></div>
+        <div className="card stat s-pink"><span className="ico" aria-hidden>🔕</span><div className="eyebrow">No reply</div><div className="num">{nSilent}</div><div className="sub">{view.guests.filter((g) => g.vip && g.status === "NO_REPLY").length} VIP escalation(s)</div></div>
       </div>
 
       <section className="card" aria-label="Seat map" style={{ marginBottom: 14 }}>
         <h2 className="card-title">Seat map</h2>
         <div className="seats" role="img" aria-label={`${used} of ${e.venue_capacity} seats filled`}>
-          {seated.flatMap((g) => Array.from({ length: g.seats }, (_, i) => <span key={`${g.guest_id}-${i}`} className={`seat on ${g.vip ? "vip" : ""}`} title={`${g.name || g.guest_id}${g.vip ? " (VIP)" : ""}`} style={{ animationDelay: `${i * 70}ms` }} />))}
+          {seated.flatMap((g) => Array.from({ length: g.seats }, (_, i) => <span key={`${g.guest_id}-${i}`} className={`seat on ${g.vip ? "vip" : ""}`} title={`${g.name || g.guest_id}${g.vip ? " (VIP)" : ""}`} style={{ animationDelay: `${i * 70}ms`, ...(g.vip ? {} : { background: colorOf(g.guest_id) }) }} />))}
           {Array.from({ length: Math.max(0, e.venue_capacity - used) }, (_, i) => <span key={`e${i}`} className="seat" />)}
         </div>
-        <div className="legend"><span><i style={{ background: "var(--basil)" }} />Guest</span><span><i style={{ background: "var(--brass)" }} />VIP (seated first)</span><span><i style={{ border: "2px dashed var(--line)" }} />Free seat</span></div>
+        <div className="legend"><span><i style={{ background: "linear-gradient(135deg,#2f6f4f,#5b6fb0,#a65a7a)" }} />Guest (one colour each)</span><span><i style={{ background: "var(--brass)" }} />VIP (seated first)</span><span><i style={{ border: "2px dashed var(--line)" }} />Free seat</span></div>
         {waitlisted.length > 0 && (
           <div className="chips" aria-label="Waitlisted guests">
             {waitlisted.map((g) => <span key={g.guest_id} className="chip wait">{g.name || g.guest_id} · party of {g.party_size} · waitlisted</span>)}
@@ -207,7 +258,7 @@ export default function DashboardView({ view, clockMs, stale = false, demo = fal
           <thead><tr>{["Guest", "State", e.status === "closed" ? "Final" : "Projected", "Party", "Dietary", "Reminders", "Why"].map((h) => <th key={h}>{h}</th>)}</tr></thead>
           <tbody>
             {view.guests.map((g) => (
-              <tr key={g.guest_id} className={flash.has(g.guest_id) ? "flash" : ""}>
+              <tr key={g.guest_id} className={`st-${g.status} ${flash.has(g.guest_id) ? "flash" : ""}`}>
                 <td>
                   <div className="who">
                     <span className="avatar" style={{ background: colorOf(g.guest_id) }}>{initials(g.name, g.guest_id)}</span>
@@ -237,8 +288,8 @@ export default function DashboardView({ view, clockMs, stale = false, demo = fal
       <div className="feed">
         {log.length === 0 && <div className="card flat">Nothing yet.</div>}
         {log.slice(0, 60).map((m, i) => (
-          <div className={`item ${m.direction}`} key={`${m.ts}-${m.subject}-${m.direction}-${m.direction === "out" ? m.to : m.from}-${log.length - i}`}>
-            <div className="ico" aria-hidden>{m.direction === "out" ? "✉️" : "💬"}</div>
+          <div className={`item ${m.direction} ${m.direction === "out" ? `k-${m.kind}` : m.status === "ignored" ? "ig" : ""}`} key={`${m.ts}-${m.subject}-${m.direction}-${m.direction === "out" ? m.to : m.from}-${log.length - i}`}>
+            <div className="ico" aria-hidden>{m.direction === "out" ? KIND_ICON[m.kind] ?? "✉️" : m.status === "ignored" ? "🤖" : "💬"}</div>
             <div>
               <div className="subj">{m.subject}</div>
               <div className="addr">{m.guest_id ? `${m.guest_id} · ` : ""}{m.direction === "out" ? `to ${m.to}` : `from ${m.from}`}</div>

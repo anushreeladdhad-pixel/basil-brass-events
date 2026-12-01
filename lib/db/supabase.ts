@@ -228,7 +228,9 @@ export class SupabaseStore implements Store {
       // first claim fail until the next tick.
       next_attempt_at: iso(0),
     };
-    unwrap(await this.db.from("email_log").upsert(row, { onConflict: "idem_key", ignoreDuplicates: true }));
+    // One request for a NEW email (ON CONFLICT DO NOTHING returns the inserted row); a second only for duplicates.
+    const ins = unwrap(await this.db.from("email_log").upsert(row, { onConflict: "idem_key", ignoreDuplicates: true }).select("*"));
+    if (ins && ins[0]) return mapEmail(ins[0] as Row);
     const r = unwrap(await this.db.from("email_log").select("*").eq("idem_key", e.idem_key).single());
     return mapEmail(r as unknown as Row);
   }
@@ -318,11 +320,11 @@ export class SupabaseStore implements Store {
     return (r ?? []).map(mapInbound);
   }
   async findGuestsByEmail(email: string, closedSinceMs: number) {
-    const gs = unwrap(await this.db.from("guests").select("*").eq("email", email.toLowerCase()));
+    const gs = unwrap(await this.db.from("guests").select("*, events!inner(*)").eq("email", email.toLowerCase()));
     const out: { run: EventRow; guest: GuestRow }[] = [];
-    for (const g of gs ?? []) {
-      const run = await this.getRun(g.event_run_id);
-      if (!run) continue;
+    for (const g of (gs ?? []) as Row[]) {
+      if (!g.events) continue;
+      const run = mapEvent(g.events as Row);
       const open = run.status === "active" || run.status === "closing";
       const recentlyClosed = run.status === "closed" && (run.closed_at ?? 0) >= closedSinceMs;
       if (open || recentlyClosed) out.push({ run, guest: mapGuest(g) });

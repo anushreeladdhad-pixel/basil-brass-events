@@ -33,10 +33,16 @@ export default function UploadPage() {
   }
 
   return (
-    <div style={{ maxWidth: 760, margin: "0 auto" }}>
+    <div className="up-hero" style={{ maxWidth: 760, margin: "0 auto" }}>
+      <div className="floaters" aria-hidden>
+        <span style={{ right: -10, top: 0, ["--t" as string]: "9s" }}>🥂</span>
+        <span style={{ right: 70, top: 90, ["--t" as string]: "11s" }}>💌</span>
+        <span style={{ right: -30, top: 170, ["--t" as string]: "13s" }}>🍽️</span>
+        <span style={{ right: 110, top: 10, ["--t" as string]: "10s" }}>🪑</span>
+      </div>
       <span className="eyebrow">Event RSVP agent</span>
-      <h1 style={{ fontFamily: "var(--serif)", fontSize: 38, margin: "6px 0 8px", lineHeight: 1.1 }}>
-        One file in. One reliable headcount out.
+      <h1 style={{ fontFamily: "var(--serif)", fontSize: 40, margin: "6px 0 8px", lineHeight: 1.1 }}>
+        One file in.<br /><span className="gradtext">One reliable headcount out.</span>
       </h1>
       <p className="hero-note">
         Upload your guest list (an <code>.xlsx</code> with <code>Guests</code> and <code>Event</code> sheets). We email every guest, chase the
@@ -44,7 +50,7 @@ export default function UploadPage() {
       </p>
 
       <div style={{ display: "flex", gap: 10, margin: "16px 0 22px", flexWrap: "wrap" }}>
-        <a className="btn green" href="/demo" style={{ textDecoration: "none", display: "inline-block" }}>▶ Watch a simulated event</a>
+        <a className="btn green glow" href="/demo" style={{ textDecoration: "none", display: "inline-block" }}>▶ Watch a simulated event</a>
         <span style={{ alignSelf: "center", color: "var(--muted)", fontSize: 13 }}>No file needed, no emails sent.</span>
       </div>
 

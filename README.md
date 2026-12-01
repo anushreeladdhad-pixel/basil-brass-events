@@ -72,6 +72,9 @@ npm test                 # unit + integration tests (Vitest, in-memory store)
 npm run typecheck
 npm run fixtures         # writes fixtures/*.xlsx (valid and invalid workbooks)
 npm run live-check       # real Supabase + Gemini with MOCK mail (self-cleaning)
+# load tests (in-memory store / mock-mail server only; they never send real email):
+npx tsx scripts/stress.ts 30 120          # 30 events x 120 guests, reply storms, duplicates, parallel ticks, invariants
+npx tsx scripts/stress-http.ts http://localhost:3140 20 50   # HTTP: concurrent uploads, 800 signed webhooks, read/tick storms
 # real email end to end (uses a second AgentMail inbox as guest+host; costs real sends):
 npx tsx --env-file=.env.local scripts/live-e2e.ts https://YOUR-APP.vercel.app your-test-inbox@agentmail.to
 ```

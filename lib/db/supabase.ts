@@ -1,4 +1,5 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import ws from "ws";
 import {
   MAX_ATTEMPTS,
   StoreError,
@@ -118,7 +119,12 @@ const GUEST_TIME_FIELDS = new Set(["invited_at", "first_reply_at", "last_reply_a
 export class SupabaseStore implements Store {
   private db: SupabaseClient;
   constructor(url: string, serviceKey: string) {
-    this.db = createClient(url, serviceKey, { auth: { persistSession: false, autoRefreshToken: false } });
+    // We never use Realtime, but supabase-js builds its client eagerly and throws on Node < 22 without a
+    // WebSocket implementation. Supplying `ws` makes the store work on any Node version.
+    this.db = createClient(url, serviceKey, {
+      auth: { persistSession: false, autoRefreshToken: false },
+      realtime: { transport: ws as unknown as never },
+    });
   }
 
   async createEvent(ev: NewEventInput, guests: NewGuestInput[], replaceOf?: string) {
@@ -218,6 +224,9 @@ export class SupabaseStore implements Store {
       idem_key: e.idem_key,
       subject: e.subject,
       body: e.body,
+      // Set from the APP side (epoch): a DB-default now() could be ahead of the app clock and make the
+      // first claim fail until the next tick.
+      next_attempt_at: iso(0),
     };
     unwrap(await this.db.from("email_log").upsert(row, { onConflict: "idem_key", ignoreDuplicates: true }));
     const r = unwrap(await this.db.from("email_log").select("*").eq("idem_key", e.idem_key).single());

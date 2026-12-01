@@ -80,7 +80,7 @@ export function makeGemini(
           contents: [{ role: "user", parts: [{ text: `<reply>${text.slice(0, 2000)}</reply>` }] }],
           generationConfig: { temperature: 0, responseMimeType: "application/json", responseSchema: RESPONSE_SCHEMA },
         }),
-        signal: AbortSignal.timeout(opts.timeoutMs ?? 10_000),
+        signal: AbortSignal.timeout(opts.timeoutMs ?? 8_000),
       });
       if (!res.ok) return null;
       const j = (await res.json()) as { candidates?: { content?: { parts?: { text?: string }[] } }[] };

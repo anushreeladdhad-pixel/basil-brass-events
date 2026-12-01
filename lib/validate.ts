@@ -39,7 +39,8 @@ export interface ValidationResult {
   eventNameForNotice?: string;
 }
 
-export const MAX_FILE_BYTES = 5 * 1024 * 1024;
+// Vercel functions reject request bodies over 4.5 MB, so stay safely below that.
+export const MAX_FILE_BYTES = 4 * 1024 * 1024;
 export const MAX_GUESTS = 500;
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 const EVENT_ID_RE = /^[A-Za-z0-9_-]{1,40}$/;

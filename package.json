@@ -8,7 +8,10 @@
     "start": "next start",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "fixtures": "tsx scripts/make-fixtures.ts"
+    "fixtures": "tsx scripts/make-fixtures.ts",
+    "sim": "tsx scripts/simulate.ts",
+    "exceptions": "tsx scripts/exceptions.ts",
+    "live-check": "tsx --env-file=.env.local scripts/live-check.ts"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.109.0",

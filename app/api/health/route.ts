@@ -8,6 +8,7 @@ export const GET = wrapRoute("health", async () =>
     ok: true,
     time: new Date().toISOString(),
     commit: process.env.VERCEL_GIT_COMMIT_SHA ?? "local",
-    db: "unconfigured", // becomes "up"/"down" once Supabase is wired (M4)
+    email: process.env.EMAIL_PROVIDER ?? "agentmail", // "mock" => no real mail is ever sent
+    db: process.env.EMAIL_PROVIDER === "mock" ? "memory" : process.env.SUPABASE_URL ? "configured" : "unconfigured",
   }),
 );

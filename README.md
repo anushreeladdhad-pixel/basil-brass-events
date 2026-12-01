@@ -72,6 +72,8 @@ npm test                 # unit + integration tests (Vitest, in-memory store)
 npm run typecheck
 npm run fixtures         # writes fixtures/*.xlsx (valid and invalid workbooks)
 npm run live-check       # real Supabase + Gemini with MOCK mail (self-cleaning)
+# real email end to end (uses a second AgentMail inbox as guest+host; costs real sends):
+npx tsx --env-file=.env.local scripts/live-e2e.ts https://YOUR-APP.vercel.app your-test-inbox@agentmail.to
 ```
 
 End-to-end simulation and exception sweep run against a **mock-mail** server (they refuse to run otherwise, so no real
@@ -88,5 +90,8 @@ npm run sim -- http://localhost:3000          # 12 guests, 3-minute window, sign
 
 - **AgentMail free plan:** 100 emails/day, and new accounts cap *unique recipients* (5 in the first hour, 10 in the
   first day, 25 in the first week). Upgrade or wait before large or repeated runs with fresh addresses.
+- **Free-plan footer:** AgentMail appends `-- Sent via AgentMail` to every email it sends on the free plan, including the
+  `Final headcount` body (verified live). Only a paid plan removes it. The report itself is exact; a strict parser should
+  match the guest lines (`^G\d+ \| STATUS \| n$`), `Total headcount:` and `requirement: count` lines.
 - Uploads are limited to 4 MB (Vercel's request body limit is 4.5 MB) and 500 guests.
 - Gemini availability varies; when it is slow or down the regex fallback interprets replies.

@@ -8,7 +8,11 @@ export const metadata = {
 
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
-    <html lang="en">
+    <html lang="en" suppressHydrationWarning>
+      <head>
+        {/* Entrance animations hide content only when JS runs, and a timer forces everything visible if the animation clock stalls. */}
+        <script dangerouslySetInnerHTML={{ __html: "document.documentElement.classList.add('anim-ready');setTimeout(function(){document.documentElement.classList.add('anim-done')},2600)" }} />
+      </head>
       <body>
         <header className="topbar">
           <div className="topbar-inner">

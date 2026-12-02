@@ -2,51 +2,8 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { EventView, GuestView } from "@/lib/engine/compose";
-
-const IST = "Asia/Kolkata";
-const fmtTime = (iso: string | null) =>
-  iso
-    ? new Intl.DateTimeFormat("en-IN", { timeZone: IST, day: "numeric", month: "short", hour: "numeric", minute: "2-digit", second: "2-digit", hour12: true }).format(new Date(iso)) + " IST"
-    : "—";
-const mmss = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
-
-const KIND_LABEL: Record<string, string> = {
-  invite: "Invite", reminder: "Reminder", clarification: "Clarification", ack_attending: "RSVP acknowledgement",
-  ack_decline: "Decline acknowledgement", marked_not_attending: "Marked not attending", optout_confirmation: "Unsubscribed",
-  closed_notice: "Closing notice", waitlist: "Waitlist notice", escalation: "VIP escalation", final_headcount: "Final headcount",
-  upload_error: "Upload error", replace_notice: "Event replaced",
-};
-const KIND_ICON: Record<string, string> = {
-  invite: "💌", reminder: "⏰", clarification: "❓", ack_attending: "✅", ack_decline: "👋", marked_not_attending: "🤷",
-  optout_confirmation: "🔕", closed_notice: "🔒", waitlist: "⏳", escalation: "🚨", final_headcount: "📊", upload_error: "⚠️", replace_notice: "🔁",
-};
-const AVATAR = ["#2f6f4f", "#b08d3e", "#5b6fb0", "#a65a7a", "#3f8f99", "#8a6a4a"];
-const colorOf = (id: string) => AVATAR[[...id].reduce((a, c) => a + c.charCodeAt(0), 0) % AVATAR.length];
-const initials = (n: string, id: string) => (n.trim() ? n.trim().split(/\s+/).slice(0, 2).map((w) => w[0]?.toUpperCase()).join("") : id.slice(-2));
-
-const prefersReduced = () => typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
-
-/** Smoothly animates a number toward its target. */
-function useCountUp(target: number, ms = 700) {
-  const [v, setV] = useState(target);
-  const cur = useRef(target);
-  useEffect(() => {
-    if (prefersReduced() || cur.current === target) { cur.current = target; setV(target); return; }
-    const from = cur.current;
-    const start = performance.now();
-    let raf = 0;
-    const step = (t: number) => {
-      const p = Math.min(1, (t - start) / ms);
-      const e = 1 - Math.pow(1 - p, 3);
-      cur.current = Math.round(from + (target - from) * e);
-      setV(cur.current);
-      if (p < 1) raf = requestAnimationFrame(step);
-    };
-    raf = requestAnimationFrame(step);
-    return () => cancelAnimationFrame(raf);
-  }, [target, ms]);
-  return v;
-}
+import { DietaryBars, FloorPlan, Funnel, Sparkline, StatusDonut, Toasts } from "./Insights";
+import { colorOf, fmtTime, initials, KIND_ICON, KIND_LABEL, mmss, useCountUp } from "./shared";
 
 /** Guest ids whose visible state just changed (for a highlight flash). */
 function useChangeFlash(guests: GuestView[]) {
@@ -136,12 +93,7 @@ export default function DashboardView({ view, clockMs, stale = false, demo = fal
   const ringLabel = e.status === "superseded" ? "—" : e.status === "closed" ? "Closed" : e.status === "closing" || secs === 0 ? "Closing" : secs === null ? "Waiting" : mmss(secs);
   const ringSub = e.status === "closed" ? "RSVPs" : secs === null ? "to start" : "until close";
 
-  const seated = useMemo(
-    () => [...view.guests].filter((g) => g.status === "ATTENDING").sort((a, b) => Number(b.vip) - Number(a.vip) || a.guest_id.localeCompare(b.guest_id)),
-    [view.guests],
-  );
-  const used = seated.reduce((n, g) => n + g.seats, 0);
-  const waitlisted = view.guests.filter((g) => g.status === "WAITLISTED");
+  const used = view.guests.reduce((n, g) => n + (g.status === "ATTENDING" ? g.seats : 0), 0);
   const replied = view.guests.filter((g) => !["NOT_INVITED", "INVITED"].includes(g.state)).length;
 
   const nSeats = useCountUp(used);
@@ -174,7 +126,7 @@ export default function DashboardView({ view, clockMs, stale = false, demo = fal
   );
 
   return (
-    <div>
+    <div className="dash">
       {e.status === "superseded" && (
         <p role="status" className="card" style={{ background: "var(--brass-soft)", marginBottom: 14 }}>
           This run was replaced by a newer upload. <a href={`/events/${encodeURIComponent(e.event_id)}`}>Open the newest run</a>.
@@ -187,7 +139,10 @@ export default function DashboardView({ view, clockMs, stale = false, demo = fal
         </p>
       )}
 
-      <section className="card hero" aria-label="Event summary">
+      <Toasts view={view} />
+      {boom > 0 && <ConfettiRain key={boom} />}
+
+      <section className="card hero reveal" aria-label="Event summary" style={{ ["--i" as string]: 0 }}>
         <div>
           <span className="eyebrow">{demo ? "Simulated event" : "Event"} · {e.event_id}</span>
           <h1>{e.event_name}</h1>
@@ -203,9 +158,8 @@ export default function DashboardView({ view, clockMs, stale = false, demo = fal
         <Ring frac={frac} label={ringLabel} sub={ringSub} tone={tone} done={e.status === "closed" || e.status === "superseded"} />
       </section>
 
-      {boom > 0 && <ConfettiRain key={boom} />}
       {ticker.length > 0 && (
-        <div className="ticker" aria-label="Latest activity" style={{ ["--dur" as string]: `${Math.max(18, ticker.length * 5)}s` }}>
+        <div className="ticker reveal" aria-label="Latest activity" style={{ ["--dur" as string]: `${Math.max(18, ticker.length * 5)}s`, ["--i" as string]: 1 }}>
           <div className="ticker-track">{[...ticker, ...ticker].map((x, i) => <span key={i}>{x}</span>)}</div>
         </div>
       )}
@@ -215,34 +169,29 @@ export default function DashboardView({ view, clockMs, stale = false, demo = fal
       )}
 
       <div className="stat-grid">
-        <div className="card stat s-mint">
+        <div className="card stat s-mint reveal" style={{ ["--i" as string]: 2 }}>
           <span className="ico" aria-hidden>🪑</span>
           <div className="eyebrow">Seats filled</div>
           <div className="num">{nSeats}<span style={{ fontSize: 18, color: "var(--muted)" }}> / {e.venue_capacity}</span></div>
           <div className="bar-track"><div className="bar-fill" style={{ width: `${Math.min(100, (used / e.venue_capacity) * 100)}%` }} /></div>
           <div className="sub" style={{ marginTop: 6 }}>{open ? "projected if the window closed now" : "final headcount"}</div>
         </div>
-        <div className="card stat s-sky"><span className="ico" aria-hidden>💌</span><div className="eyebrow">Replies in</div><div className="num">{nReplied}<span style={{ fontSize: 18, color: "var(--muted)" }}> / {view.guests.length}</span></div><div className="sub">{view.totals.pending} still pending</div></div>
-        <div className="card stat s-amber"><span className="ico" aria-hidden>⏳</span><div className="eyebrow">Waitlisted</div><div className="num">{nWait}</div><div className="sub">didn&apos;t fit, told clearly</div></div>
-        <div className="card stat s-pink"><span className="ico" aria-hidden>🔕</span><div className="eyebrow">No reply</div><div className="num">{nSilent}</div><div className="sub">{view.guests.filter((g) => g.vip && g.status === "NO_REPLY").length} VIP escalation(s)</div></div>
+        <div className="card stat s-sky reveal" style={{ ["--i" as string]: 2 }}><span className="ico" aria-hidden>💌</span><div className="eyebrow">Replies in</div><div className="num">{nReplied}<span style={{ fontSize: 18, color: "var(--muted)" }}> / {view.guests.length}</span></div><div className="sub">{view.totals.pending} still pending</div></div>
+        <div className="card stat s-amber reveal" style={{ ["--i" as string]: 2 }}><span className="ico" aria-hidden>⏳</span><div className="eyebrow">Waitlisted</div><div className="num">{nWait}</div><div className="sub">didn&apos;t fit, told clearly</div></div>
+        <div className="card stat s-pink reveal" style={{ ["--i" as string]: 2 }}><span className="ico" aria-hidden>🔕</span><div className="eyebrow">No reply</div><div className="num">{nSilent}</div><div className="sub">{view.guests.filter((g) => g.vip && g.status === "NO_REPLY").length} VIP escalation(s)</div></div>
       </div>
 
-      <section className="card" aria-label="Seat map" style={{ marginBottom: 14 }}>
-        <h2 className="card-title">Seat map</h2>
-        <div className="seats" role="img" aria-label={`${used} of ${e.venue_capacity} seats filled`}>
-          {seated.flatMap((g) => Array.from({ length: g.seats }, (_, i) => <span key={`${g.guest_id}-${i}`} className={`seat on ${g.vip ? "vip" : ""}`} title={`${g.name || g.guest_id}${g.vip ? " (VIP)" : ""}`} style={{ animationDelay: `${i * 70}ms`, ...(g.vip ? {} : { background: colorOf(g.guest_id) }) }} />))}
-          {Array.from({ length: Math.max(0, e.venue_capacity - used) }, (_, i) => <span key={`e${i}`} className="seat" />)}
-        </div>
-        <div className="legend"><span><i style={{ background: "linear-gradient(135deg,#2f6f4f,#5b6fb0,#a65a7a)" }} />Guest (one colour each)</span><span><i style={{ background: "var(--brass)" }} />VIP (seated first)</span><span><i style={{ border: "2px dashed var(--line)" }} />Free seat</span></div>
-        {waitlisted.length > 0 && (
-          <div className="chips" aria-label="Waitlisted guests">
-            {waitlisted.map((g) => <span key={g.guest_id} className="chip wait">{g.name || g.guest_id} · party of {g.party_size} · waitlisted</span>)}
-          </div>
-        )}
-      </section>
+      <div className="insights">
+        <StatusDonut view={view} />
+        <Funnel view={view} />
+        <DietaryBars view={view} />
+        <Sparkline view={view} clockMs={clockMs} />
+      </div>
+
+      <FloorPlan view={view} />
 
       {finalMail && (
-        <section className="receipt" aria-label="Final headcount email" style={{ marginBottom: 14 }}>
+        <section className="receipt" aria-label="Final headcount email" style={{ margin: "14px 0" }}>
           <Burst />
           <div className="eyebrow">Sent to the host</div>
           <div className="subj">{finalMail.subject}</div>
@@ -253,12 +202,12 @@ export default function DashboardView({ view, clockMs, stale = false, demo = fal
       )}
 
       <h2 className="card-title" style={{ marginTop: 22 }}>Guests</h2>
-      <div className="table-wrap">
+      <div className="table-wrap reveal" style={{ ["--i" as string]: 6 }}>
         <table className="tbl">
           <thead><tr>{["Guest", "State", e.status === "closed" ? "Final" : "Projected", "Party", "Dietary", "Reminders", "Why"].map((h) => <th key={h}>{h}</th>)}</tr></thead>
           <tbody>
-            {view.guests.map((g) => (
-              <tr key={g.guest_id} className={`st-${g.status} ${flash.has(g.guest_id) ? "flash" : ""}`}>
+            {view.guests.map((g, idx) => (
+              <tr key={g.guest_id} className={`st-${g.status} ${flash.has(g.guest_id) ? "flash" : ""}`} style={{ ["--i" as string]: Math.min(idx, 24) }}>
                 <td>
                   <div className="who">
                     <span className="avatar" style={{ background: colorOf(g.guest_id) }}>{initials(g.name, g.guest_id)}</span>

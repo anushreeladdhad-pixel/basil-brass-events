@@ -14,20 +14,33 @@ const bad = (message: string, code: string) =>
 
 /** POST /api/events  (PRD s7A): validate -> (guarded replace) -> persist -> background first tick. */
 export const POST = wrapRoute("events.POST", async (req) => {
-  let form: FormData;
-  try {
-    form = await req.formData();
-  } catch {
-    return bad("Request must be multipart/form-data with a 'file' field containing an .xlsx workbook.", "NO_FILE");
-  }
-  const file = form.get("file");
-  if (!(file instanceof File) || file.size === 0) return bad("No file uploaded. Send the .xlsx workbook in the 'file' form field.", "NO_FILE");
-  if (file.size > MAX_FILE_BYTES) return bad(`The file is larger than ${MAX_FILE_BYTES / 1024 / 1024} MB.`, "NOT_XLSX");
-
   const url = new URL(req.url);
-  const replace = String(form.get("replace") ?? url.searchParams.get("replace") ?? "").toLowerCase() === "true";
+  // Be liberal in what we accept: multipart with ANY field name (preferably "file"), or the raw workbook bytes as the body.
+  let bytes: Buffer | null = null;
+  let replaceRaw: string | null = url.searchParams.get("replace");
+  const ctype = (req.headers.get("content-type") ?? "").toLowerCase();
+  if (ctype.includes("multipart/form-data") || ctype.includes("application/x-www-form-urlencoded")) {
+    let form: FormData;
+    try {
+      form = await req.formData();
+    } catch {
+      return bad("Could not read the upload. Send multipart/form-data with the .xlsx workbook in a 'file' field.", "NO_FILE");
+    }
+    const named = form.get("file");
+    const picked = named instanceof File ? named : [...form.values()].find((v): v is File => v instanceof File && v.size > 0);
+    if (picked && picked.size > MAX_FILE_BYTES) return bad(`The file is larger than ${MAX_FILE_BYTES / 1024 / 1024} MB.`, "NOT_XLSX");
+    if (picked && picked.size > 0) bytes = Buffer.from(await picked.arrayBuffer());
+    const r = form.get("replace");
+    if (typeof r === "string") replaceRaw = r;
+  } else {
+    const buf = Buffer.from(await req.arrayBuffer());
+    if (buf.length > MAX_FILE_BYTES) return bad(`The file is larger than ${MAX_FILE_BYTES / 1024 / 1024} MB.`, "NOT_XLSX");
+    if (buf.length > 0) bytes = buf;
+  }
+  if (!bytes) return bad("No file uploaded. Send the .xlsx workbook as multipart/form-data (field 'file') or as the raw request body.", "NO_FILE");
+  const replace = String(replaceRaw ?? "").toLowerCase() === "true";
 
-  const result = await validateWorkbook(Buffer.from(await file.arrayBuffer()));
+  const result = await validateWorkbook(bytes);
 
   const d = getDeps();
   if ("missing" in d) {

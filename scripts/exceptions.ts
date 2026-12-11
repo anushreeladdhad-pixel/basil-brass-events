@@ -66,7 +66,7 @@ async function main() {
     ["DELETE /api/events", async () => raw("DELETE", "/api/events")],
     ["POST /api/events (no body)", async () => raw("POST", "/api/events")],
     ["POST /api/events (JSON body)", async () => raw("POST", "/api/events", JSON.stringify({ file: "x" }), { "content-type": "application/json" })],
-    ["POST /api/events (wrong field name)", async () => upload(ctx, fx("valid_basic"), { field: "upload" })],
+    ["POST /api/events (other field name, junk file)", async () => upload(ctx, Buffer.from("junk"), { field: "upload" })],
     ["POST /api/events (zero-byte file)", async () => upload(ctx, new Uint8Array(0))],
     ["POST /api/events (6 MB junk)", async () => upload(ctx, big)],
     ["POST /api/events (random bytes as .xlsx)", async () => upload(ctx, crypto.getRandomValues(new Uint8Array(5000)))],
